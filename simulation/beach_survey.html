@@ -1,0 +1,644 @@
+<meta charset="utf-8">
+<title>Beach Litter Survey</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: ops console. 3D chase view + nadir inset on the left, ESP32 pipeline strip below, results sidebar on the right. */
+:root {
+  --bg: #0c1a22;
+  --panel: #12242f;
+  --panel-2: #183040;
+  --line: #234455;
+  --fg: #e4edf1;
+  --muted: #8ba5b3;
+  --sand: #e9c98e;
+  --sea: #45b0d3;
+  --ok: #5fd38d;
+  --bad: #f2777a;
+  --display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+  color-scheme: dark;
+}
+html, body { height: 100%; }
+[hidden] { display: none !important; }
+body { background: var(--bg); color: var(--fg); font-family: var(--body); }
+.app {
+  height: 100%; box-sizing: border-box;
+  display: grid; grid-template-columns: minmax(0, 1fr) 330px; grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 10px; padding-block: 10px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+header { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+h1 { font-family: var(--display); font-size: 1.35rem; margin: 0; letter-spacing: .01em; }
+h1 span { color: var(--sand); }
+.sub { color: var(--muted); font-size: .8rem; font-family: var(--mono); }
+.view { position: relative; min-height: 0; border-radius: 8px; overflow: hidden; border: 1px solid var(--line); background: #9fd3e6; }
+#main { display: block; width: 100%; height: 100%; }
+.pov { position: absolute; top: 12px; right: 12px; width: min(38%, 280px); aspect-ratio: 1; max-width: 100%;
+  border: 2px solid rgba(12, 26, 34, .9); border-radius: 6px; overflow: hidden; box-shadow: 0 6px 24px rgba(0,0,0,.35); background: #000; }
+.pov canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.tag { position: absolute; left: 12px; top: 12px; background: rgba(12, 26, 34, .78); color: var(--fg); font-family: var(--mono);
+  font-size: .72rem; padding: 6px 9px; border-radius: 4px; line-height: 1.5; }
+.banner { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); background: rgba(12, 26, 34, .92);
+  border: 1px solid var(--sand); padding: 12px 16px; border-radius: 6px; display: flex; gap: 14px; align-items: center; max-width: calc(100% - 32px); }
+.banner p { margin: 0; font-size: .9rem; }
+
+.analysis { grid-column: 1; display: flex; gap: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; align-items: stretch; flex-wrap: wrap; }
+.oled { background: #020405; border: 3px solid #1c2c36; border-radius: 4px; width: 140px; aspect-ratio: 2 / 1; box-sizing: border-box;
+  padding: 6px 8px; font-family: var(--mono); color: #bfefff; display: flex; flex-direction: column; justify-content: space-between; text-shadow: 0 0 6px rgba(140, 220, 255, .55); }
+.oled .s { font-size: .62rem; letter-spacing: .08em; }
+.oled .r { font-size: .95rem; font-weight: 500; }
+.oledwrap { display: flex; flex-direction: column; gap: 4px; }
+.cap { font-size: .66rem; color: var(--muted); font-family: var(--mono); letter-spacing: .04em; text-transform: uppercase; }
+.thumbs { display: flex; gap: 10px; align-items: flex-start; }
+.thumb { display: flex; flex-direction: column; gap: 4px; align-items: center; }
+.thumb canvas { width: 78px; height: 78px; border: 1px solid var(--line); border-radius: 3px; background: #061017; image-rendering: pixelated; }
+.arrow { color: var(--muted); align-self: center; margin-top: -14px; font-family: var(--mono); }
+.steps { flex: 1; min-width: 300px; display: grid; gap: 4px; align-content: center; }
+.step { display: grid; grid-template-columns: minmax(0, 1fr) 90px 50px; gap: 10px; font-size: .74rem; align-items: center; }
+.step .nm { color: var(--muted); }
+.step.on .nm { color: var(--fg); }
+.step .ms { font-family: var(--mono); text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.step .bar { height: 5px; background: var(--panel-2); border-radius: 2px; overflow: hidden; }
+.step .bar i { display: block; height: 100%; width: 0; background: var(--sea); }
+.step.done .bar i { background: var(--ok); }
+.result { font-size: .8rem; font-family: var(--mono); margin-top: 2px; min-height: 1.2em; }
+
+aside { grid-column: 2; grid-row: 2 / 4; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+.card h2 { font-family: var(--display); font-size: .78rem; text-transform: uppercase; letter-spacing: .1em; color: var(--muted); margin: 0 0 8px; font-weight: 500; }
+.controls { display: flex; gap: 6px; flex-wrap: wrap; }
+button { font-family: var(--body); font-size: .82rem; font-weight: 600; background: var(--panel-2); color: var(--fg); border: 1px solid var(--line);
+  border-radius: 5px; padding: 7px 11px; cursor: pointer; }
+button:hover { border-color: var(--muted); }
+button:focus-visible { outline: 2px solid var(--sand); outline-offset: 2px; }
+button.primary { background: var(--sand); color: #1d1608; border-color: var(--sand); min-width: 78px; }
+button[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
+.stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+.stat b { display: block; font-family: var(--mono); font-size: 1.15rem; font-weight: 500; font-variant-numeric: tabular-nums; }
+.stat span { font-size: .7rem; color: var(--muted); }
+.stat small { font-size: .7rem; color: var(--muted); font-family: var(--mono); }
+.mats { display: grid; gap: 5px; }
+.mat { display: grid; grid-template-columns: 12px 72px 1fr 28px; gap: 8px; align-items: center; font-size: .78rem; }
+.sw { width: 12px; height: 12px; border-radius: 3px; }
+.mbar { height: 8px; background: var(--panel-2); border-radius: 4px; overflow: hidden; }
+.mbar i { display: block; height: 100%; width: 0; transition: width .3s; }
+.mat .n { font-family: var(--mono); text-align: right; font-variant-numeric: tabular-nums; }
+#map { width: 100%; aspect-ratio: 300 / 175; display: block; border-radius: 4px; }
+.legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: .68rem; color: var(--muted); margin-top: 6px; }
+.note { font-size: .7rem; color: var(--muted); line-height: 1.45; margin: 0; }
+
+@media (max-width: 900px) {
+  html, body { height: auto; }
+  .app { height: auto; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; }
+  .view { height: 62vh; min-height: 340px; }
+  aside { grid-column: 1; grid-row: auto; overflow: visible; }
+  .steps { min-width: 0; flex-basis: 100%; }
+  .step { grid-template-columns: minmax(0, 1fr) 60px 46px; }
+}
+@media (prefers-reduced-motion: reduce) { .mbar i { transition: none; } }
+</style>
+
+<div class="app">
+  <header>
+    <h1>Beach Litter Survey <span>· UAV simulation</span></h1>
+    <div class="sub">v3 model on ESP32-S3 · MobileNetV2-0.35 FOMO · 64 KB INT8 · 160×160 → 20×20×8</div>
+  </header>
+
+  <div class="view" id="view">
+    <canvas id="main"></canvas>
+    <div class="tag" id="tag">ALT 12.0 m · 5.0 m/s<br>Lane 1/5 · 0 %</div>
+    <div class="pov">
+      <canvas id="povgl" width="320" height="320"></canvas>
+      <canvas id="povov" width="320" height="320"></canvas>
+    </div>
+    <div class="banner" id="banner" hidden>
+      <p id="bannerText">Survey complete.</p>
+      <button class="primary" id="again" type="button">New survey</button>
+    </div>
+  </div>
+
+  <section class="analysis" aria-label="On-board analysis">
+    <div class="oledwrap">
+      <div class="oled"><div class="s" id="oledS">READY</div><div class="r" id="oledR">—</div></div>
+      <div class="cap">OLED on the board</div>
+    </div>
+    <div class="thumbs">
+      <div class="thumb"><canvas id="c640" width="160" height="160"></canvas><div class="cap">640×640 JPEG</div></div>
+      <div class="arrow">→</div>
+      <div class="thumb"><canvas id="c160" width="80" height="80"></canvas><div class="cap">160×160 input</div></div>
+      <div class="arrow">→</div>
+      <div class="thumb"><canvas id="c20" width="20" height="20"></canvas><div class="cap">20×20 grid</div></div>
+    </div>
+    <div class="steps" id="steps">
+      <div class="result" id="result">Waiting for first frame</div>
+    </div>
+  </section>
+
+  <aside>
+    <div class="card">
+      <h2>Simulation</h2>
+      <div class="controls">
+        <button class="primary" id="play" type="button">Pause</button>
+        <button id="s1" type="button" aria-pressed="true">1×</button>
+        <button id="s2" type="button" aria-pressed="false">2×</button>
+        <button id="s4" type="button" aria-pressed="false">4×</button>
+        <button id="reset" type="button">New survey</button>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Running results</h2>
+      <div class="stats">
+        <div class="stat"><b id="kFrames">0</b><span>Frames analysed</span></div>
+        <div class="stat"><b id="kFps">1.38</b><span>Simulated FPS</span></div>
+        <div class="stat"><b id="kLat">725 ms</b><span>Last frame latency</span></div>
+        <div class="stat"><b id="kFound">0</b><span>Litter objects found</span></div>
+        <div class="stat"><b id="kMiss">0</b><span>Missed in frame <small id="kNever"></small></span></div>
+        <div class="stat"><b id="kFP">0</b><span>False alarms</span></div>
+        <div class="stat"><b id="kWrong">0</b><span>Wrong material</span></div>
+        <div class="stat"><b id="kPR">– / –</b><span>Precision / recall <small>(test: 0.85 / 0.68)</small></span></div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Litter found per material</h2>
+      <div class="mats" id="mats"></div>
+    </div>
+    <div class="card">
+      <h2>Beach map</h2>
+      <canvas id="map" width="600" height="350"></canvas>
+      <div class="legend"><span>● detection (material colour)</span><span>× false alarm</span><span>○ not yet found</span></div>
+    </div>
+    <p class="note">Detections are drawn from the measured test-set behaviour of the INT8 model: recall per material (Metal and Glass best, Fabrics, Wood and Other weakest), material confusions and about 15 % false alarms at threshold 0.80. Timing follows the board: 288 ms decode + resize, 385 ms inference, 725 ms per frame.</p>
+  </aside>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(() => {
+// ---------- Model behaviour (from benchmarks) ----------
+const ORDER = ['Plastic', 'Metal', 'Glass', 'Cardboard', 'Fabrics', 'Wood', 'Other'];
+const COL = { Plastic: '#3b82f6', Metal: '#f97316', Glass: '#22c55e', Cardboard: '#d4a96f', Fabrics: '#ec4899', Wood: '#7a4a24', Other: '#facc15' };
+const DARKTXT = { Plastic: false, Metal: false, Glass: false, Cardboard: true, Fabrics: false, Wood: false, Other: true };
+// per-frame recall of an object fully in view, and chance the material is right when detected
+const RECALL = { Metal: .84, Glass: .80, Plastic: .71, Cardboard: .62, Fabrics: .46, Wood: .44, Other: .40 };
+const CLASS_OK = { Metal: .92, Glass: .88, Plastic: .82, Cardboard: .72, Fabrics: .56, Wood: .56, Other: .50 };
+const CONFUSE = { Metal: ['Glass', 'Plastic', 'Other'], Glass: ['Plastic', 'Metal'], Plastic: ['Glass', 'Other', 'Fabrics'],
+  Cardboard: ['Wood', 'Other', 'Plastic'], Fabrics: ['Plastic', 'Other', 'Cardboard'], Wood: ['Cardboard', 'Other'], Other: ['Plastic', 'Wood', 'Fabrics'] };
+const MIX = [['Plastic', .30], ['Metal', .13], ['Glass', .12], ['Cardboard', .12], ['Fabrics', .11], ['Wood', .11], ['Other', .11]];
+const FP_MIX = [['Other', .3], ['Plastic', .25], ['Wood', .2], ['Fabrics', .15], ['Cardboard', .1]];
+const STEPS = [['Capture 640×640 JPEG + transfer', 44], ['JPEG decode + resize → 160×160', 288], ['Quantize input to INT8', 7],
+  ['INT8 inference (MobileNetV2-0.35, 16.4 M MACs)', 385], ['20×20×8 grid → connected regions', 1]];
+const ALT = 12, SPEED = 5, FOV = 2 * Math.atan(6.5 / ALT) * 180 / Math.PI;
+const LANES = [-12, -2, 8, 18, 28], X0 = -40, X1 = 40, TURN_R = 5;
+
+const pick = (list, r = Math.random()) => { let a = 0; for (const [k, w] of list) { a += w; if (r < a) return k; } return list[list.length - 1][0]; };
+const rnd = (a, b) => a + Math.random() * (b - a);
+function mulberry32(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+// ---------- Three.js scene ----------
+const mainCanvas = document.getElementById('main');
+const renderer = new THREE.WebGLRenderer({ canvas: mainCanvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+const povRenderer = new THREE.WebGLRenderer({ canvas: document.getElementById('povgl'), antialias: true, preserveDrawingBuffer: true });
+povRenderer.setPixelRatio(1); povRenderer.setSize(320, 320, false);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x9fd3e6);
+scene.fog = new THREE.Fog(0x9fd3e6, 70, 170);
+scene.add(new THREE.HemisphereLight(0xdff3ff, 0xc9a66b, 0.55));
+const sun = new THREE.DirectionalLight(0xfff2dc, 0.7); sun.position.set(30, 60, 20); scene.add(sun);
+
+const height = (x, z) => (z + 18) * 0.035 + 0.12 * Math.sin(x * 0.3) * Math.cos(z * 0.25) + 0.06 * Math.sin(x * 1.1 + z * 0.7);
+
+// sand
+{
+  const g = new THREE.PlaneGeometry(220, 130, 110, 65); g.rotateX(-Math.PI / 2); g.translate(0, 0, 25);
+  const p = g.attributes.position, cols = [];
+  const dry = new THREE.Color(0xe8cf9a), wet = new THREE.Color(0xb99b68), tmp = new THREE.Color();
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), z = p.getZ(i), y = height(x, z); p.setY(i, y);
+    const w = THREE.MathUtils.clamp((y + 0.1) / 0.9, 0, 1);
+    tmp.copy(wet).lerp(dry, w).offsetHSL(0, 0, (Math.sin(x * 2.3 + z * 1.7) * 0.5 + 0.5) * 0.03);
+    cols.push(tmp.r, tmp.g, tmp.b);
+  }
+  g.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+  scene.add(new THREE.Mesh(g, new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })));
+}
+// sea
+const seaGeo = new THREE.PlaneGeometry(240, 120, 60, 30); seaGeo.rotateX(-Math.PI / 2); seaGeo.translate(0, 0, -72);
+const seaBase = Float32Array.from(seaGeo.attributes.position.array);
+scene.add(new THREE.Mesh(seaGeo, new THREE.MeshLambertMaterial({ color: 0x2386ad, flatShading: true, transparent: true, opacity: 0.92 })));
+const foam = new THREE.Mesh(new THREE.PlaneGeometry(240, 1.4), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55 }));
+foam.rotation.x = -Math.PI / 2; foam.position.set(0, 0.06, -18.6); scene.add(foam);
+// dune grass at the back
+{
+  const r = mulberry32(7), m = new THREE.MeshLambertMaterial({ color: 0x7e9a4a, flatShading: true });
+  for (let i = 0; i < 120; i++) {
+    const x = -100 + r() * 200, z = 40 + r() * 30, s = 0.6 + r() * 1.2;
+    const c = new THREE.Mesh(new THREE.ConeGeometry(0.4 * s, 1.4 * s, 5), m); c.position.set(x, height(x, z) + 0.6 * s, z); scene.add(c);
+  }
+}
+
+// ---------- Litter and decoys ----------
+const lambert = (c, extra = {}) => new THREE.MeshLambertMaterial(Object.assign({ color: c, flatShading: true }, extra));
+function bottle(color, opacity = 1) {
+  const g = new THREE.Group(), m = lambert(color, opacity < 1 ? { transparent: true, opacity } : {});
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.7, 8), m);
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.13, 0.22, 8), m); neck.position.y = 0.46;
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.07, 8), lambert(0xf5f5f5)); cap.position.y = 0.6;
+  g.add(body, neck, cap); g.rotation.z = Math.PI / 2; const o = new THREE.Group(); o.add(g); o.position.y = 0.16; return o;
+}
+function crumple(geo, amt, r) { const p = geo.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, p.getY(i) + (r() - 0.5) * amt); geo.computeVertexNormals(); return geo; }
+function makeLitter(mat, r) {
+  let o = new THREE.Group(), rad = 0.7;
+  if (mat === 'Plastic') {
+    if (r() < 0.6) { o.add(bottle([0xcfe9f7, 0x9fd0ea, 0xe8f4fa][Math.floor(r() * 3)], 0.85)); }
+    else { const b = new THREE.Mesh(crumple(new THREE.BoxGeometry(1.0, 0.12, 0.8, 4, 1, 4), 0.25, r), lambert(0xf2f2ee)); b.position.y = 0.1; o.add(b); rad = 0.65; }
+  } else if (mat === 'Metal') {
+    const c = new THREE.Group(), m = lambert([0xc23b2a, 0xb9c2c9, 0x2b62b8, 0xd9d9d9][Math.floor(r() * 4)]);
+    const can = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.5, 10), m);
+    const top = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.03, 10), lambert(0xd8dde0)); top.position.y = 0.26;
+    c.add(can, top); c.rotation.z = Math.PI / 2; c.position.y = 0.2; o.add(c); rad = 0.5;
+  } else if (mat === 'Glass') {
+    o.add(bottle([0x2f7d3a, 0x7a4a1a, 0x9ad0a8][Math.floor(r() * 3)], 0.9));
+  } else if (mat === 'Cardboard') {
+    if (r() < 0.5) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.45, 0.7), lambert(0xb98b55)); b.position.y = 0.22; o.add(b); }
+    else { const b = new THREE.Mesh(crumple(new THREE.BoxGeometry(1.1, 0.05, 0.8, 3, 1, 3), 0.1, r), lambert(0xc49a64)); b.position.y = 0.05; o.add(b); }
+    rad = 0.75;
+  } else if (mat === 'Fabrics') {
+    const b = new THREE.Mesh(crumple(new THREE.BoxGeometry(1.2, 0.06, 0.9, 5, 1, 5), 0.22, r), lambert([0x6b3fa0, 0xa8323e, 0x2d3f6b, 0x3f8f8a][Math.floor(r() * 4)]));
+    b.position.y = 0.08; o.add(b); rad = 0.8;
+  } else if (mat === 'Wood') {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.13, 0.28), lambert([0x8a5a2b, 0x6e4a2a, 0x9c7448][Math.floor(r() * 3)]));
+    b.position.y = 0.07; o.add(b); rad = 0.8;
+  } else {
+    if (r() < 0.5) { const t = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.13, 6, 12), lambert(0x2a2a2a)); t.rotation.x = Math.PI / 2; t.position.y = 0.13; o.add(t); }
+    else { const f = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.06, 0.3), lambert(0xff8a3d)); f.position.y = 0.04; o.add(f); const s = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.025, 4, 8), lambert(0xff8a3d)); s.position.set(-0.05, 0.08, 0); o.add(s); }
+    rad = 0.6;
+  }
+  o.scale.setScalar(1.35); o.userData.r = rad * 1.35; return o;
+}
+function makeDecoy(r) {
+  const k = r();
+  if (k < 0.55) { const s = 0.25 + r() * 0.45; const m = new THREE.Mesh(new THREE.DodecahedronGeometry(s, 0), lambert([0x8d8a84, 0x6f6c68, 0xa19a8e][Math.floor(r() * 3)])); m.position.y = s * 0.4; const o = new THREE.Group(); o.add(m); o.userData.r = s; return o; }
+  const m = new THREE.Mesh(crumple(new THREE.BoxGeometry(1.0, 0.05, 0.6, 4, 1, 3), 0.12, r), lambert(0x3d5a2a)); m.position.y = 0.04;
+  const o = new THREE.Group(); o.add(m); o.userData.r = 0.55; return o;
+}
+
+let world = new THREE.Group(); scene.add(world);
+let litter = [], decoys = [], seed = 1;
+function populate() {
+  scene.remove(world); world = new THREE.Group(); scene.add(world);
+  litter = []; decoys = [];
+  const r = mulberry32(seed * 9973);
+  const placed = [];
+  const free = (x, z, d) => placed.every(p => (p[0] - x) ** 2 + (p[1] - z) ** 2 > d * d);
+  let tries = 0;
+  while (litter.length < 42 && tries++ < 4000) {
+    const x = -40 + r() * 80, z = -16 + r() * 48;
+    if (!free(x, z, 3)) continue;
+    const mat = pick(MIX, r()), o = makeLitter(mat, r);
+    o.position.set(x, height(x, z), z); o.rotation.y = r() * Math.PI * 2;
+    world.add(o); placed.push([x, z]);
+    litter.push({ id: litter.length, mat, obj: o, seen: false, found: false });
+  }
+  tries = 0;
+  while (decoys.length < 45 && tries++ < 4000) {
+    const x = -55 + r() * 110, z = -18 + r() * 55;
+    if (!free(x, z, 2)) continue;
+    const o = makeDecoy(r); o.position.set(x, height(x, z), z); o.rotation.y = r() * Math.PI * 2;
+    world.add(o); placed.push([x, z]); decoys.push({ obj: o });
+  }
+}
+
+// ---------- Drone ----------
+const drone = new THREE.Group();
+{
+  const dark = lambert(0x2b3138), grey = lambert(0x59626b);
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.24, 0.6), dark);
+  const shell = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.14, 0.44), grey); shell.position.y = 0.18;
+  const esp = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.04, 0.22), lambert(0x1f7a4a)); esp.position.y = 0.27;
+  drone.add(body, shell, esp);
+  drone.userData.rotors = [];
+  for (const a of [Math.PI / 4, 3 * Math.PI / 4, 5 * Math.PI / 4, 7 * Math.PI / 4]) {
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.07, 0.08), dark);
+    arm.position.set(Math.cos(a) * 0.55, 0, Math.sin(a) * 0.55); arm.rotation.y = -a; drone.add(arm);
+    const mx = Math.cos(a) * 1.02, mz = Math.sin(a) * 1.02;
+    const motor = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.14, 8), grey); motor.position.set(mx, 0.06, mz); drone.add(motor);
+    const rotor = new THREE.Group(); rotor.position.set(mx, 0.15, mz);
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.015, 0.07), lambert(0x101418, { transparent: true, opacity: 0.8 }));
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.005, 16), new THREE.MeshBasicMaterial({ color: 0xdfe7ec, transparent: true, opacity: 0.18 }));
+    rotor.add(blade, disc); drone.add(rotor); drone.userData.rotors.push(rotor);
+  }
+  const gimbal = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), grey); gimbal.position.y = -0.2;
+  const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.06, 8), lambert(0x050505)); lens.position.y = -0.31;
+  const ledF = new THREE.Mesh(new THREE.SphereGeometry(0.05, 6, 4), new THREE.MeshBasicMaterial({ color: 0x3cff7a })); ledF.position.set(0.46, 0, 0);
+  const ledB = new THREE.Mesh(new THREE.SphereGeometry(0.05, 6, 4), new THREE.MeshBasicMaterial({ color: 0xff3c3c })); ledB.position.set(-0.46, 0, 0);
+  drone.add(gimbal, lens, ledF, ledB); drone.userData.ledB = ledB;
+  drone.scale.setScalar(1.25);
+}
+scene.add(drone);
+const shadow = new THREE.Mesh(new THREE.CircleGeometry(1.3, 16), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.18 }));
+shadow.rotation.x = -Math.PI / 2; shadow.layers.set(1); scene.add(shadow);
+
+const chase = new THREE.PerspectiveCamera(55, 1, 0.1, 400); chase.layers.enable(1);
+const pov = new THREE.PerspectiveCamera(FOV, 1, 0.5, 60); pov.up.set(0, 0, -1);
+
+// ---------- Lawn-mower path ----------
+const path = [];
+LANES.forEach((z, i) => {
+  const dir = i % 2 === 0 ? 1 : -1, xs = dir > 0 ? X0 : X1, xe = dir > 0 ? X1 : X0;
+  for (let s = 0; s <= 40; s++) path.push([xs + (xe - xs) * s / 40, z, i]);
+  if (i < LANES.length - 1) for (let s = 1; s < 16; s++) { const t = -Math.PI / 2 + Math.PI * s / 16; path.push([xe + dir * TURN_R * Math.cos(t), z + TURN_R + TURN_R * Math.sin(t), i + 0.5]); }
+});
+const cum = [0]; for (let i = 1; i < path.length; i++) cum.push(cum[i - 1] + Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1]));
+const TOTAL = cum[cum.length - 1];
+function sampleAt(d) {
+  d = Math.min(Math.max(d, 0), TOTAL - 1e-6);
+  let lo = 0, hi = cum.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (cum[m] <= d) lo = m; else hi = m; }
+  const a = path[lo], b = path[lo + 1], t = (d - cum[lo]) / (cum[lo + 1] - cum[lo]), L = cum[lo + 1] - cum[lo];
+  return { x: a[0] + (b[0] - a[0]) * t, z: a[1] + (b[1] - a[1]) * t, tx: (b[0] - a[0]) / L, tz: (b[1] - a[1]) / L, lane: a[2] };
+}
+
+// ---------- UI refs ----------
+const $ = id => document.getElementById(id);
+const ov = $('povov').getContext('2d'), c640 = $('c640').getContext('2d'), c160 = $('c160').getContext('2d'), c20 = $('c20').getContext('2d');
+const mapC = $('map'), mctx = mapC.getContext('2d');
+const stepsEl = $('steps'), resultEl = $('result');
+const stepEls = STEPS.map(([nm, ms]) => {
+  const d = document.createElement('div'); d.className = 'step';
+  d.innerHTML = `<span class="nm">${nm}</span><span class="bar"><i></i></span><span class="ms">${ms} ms</span>`;
+  stepsEl.insertBefore(d, resultEl); return { el: d, bar: d.querySelector('i'), ms: d.querySelector('.ms') };
+});
+const matEls = {};
+ORDER.forEach(m => {
+  const d = document.createElement('div'); d.className = 'mat';
+  d.innerHTML = `<span class="sw" style="background:${COL[m]}"></span><span>${m}</span><span class="mbar"><i style="background:${COL[m]}"></i></span><span class="n">0</span>`;
+  $('mats').appendChild(d); matEls[m] = { bar: d.querySelector('i'), n: d.querySelector('.n') };
+});
+
+// ---------- Sim state ----------
+let running = true, speed = 1, simT = 0, dist = 0, yaw = 0, prevYaw = 0, roll = 0;
+let frameNo = 0, pending = null, shown = null, flash = 0, nextCapture = 0.4, captureNow = false;
+let S, mapDets;
+function resetStats() {
+  S = { frames: 0, tp: 0, fp: 0, miss: 0, wrong: 0, found: 0, byMat: Object.fromEntries(ORDER.map(m => [m, 0])), lastLat: 725 };
+  mapDets = [];
+}
+function newSurvey() {
+  seed++; populate(); resetStats();
+  simT = 0; dist = 0; frameNo = 0; pending = null; shown = null; nextCapture = 0.4;
+  const s = sampleAt(0); yaw = prevYaw = Math.atan2(-s.tz, s.tx);
+  chase.position.set(s.x - 12, ALT + 6, s.z + 2);
+  $('banner').hidden = true; $('oledS').textContent = 'READY'; $('oledR').textContent = '—';
+  resultEl.textContent = 'Waiting for first frame';
+  [c640, c160].forEach(c => c.clearRect(0, 0, 999, 999)); c20.clearRect(0, 0, 20, 20);
+  setRunning(true); updateStats();
+}
+
+// projection of a world point into the nadir camera image (0..1)
+const tmpV = new THREE.Vector3();
+function projectPOV(pos, r) {
+  tmpV.copy(pos).project(pov);
+  const half = (pov.position.y - pos.y) * Math.tan(FOV * Math.PI / 360);
+  return { u: (tmpV.x + 1) / 2, v: (1 - tmpV.y) / 2, ru: r / (2 * half), inside: Math.abs(tmpV.x) < 0.9 && Math.abs(tmpV.y) < 0.9 };
+}
+// cells of the 20x20 grid covered by a detection
+function cellsFor(p, k) {
+  const gx = p.u * 20, gy = p.v * 20, rc = p.ru * 20 * k, out = [];
+  for (let j = Math.floor(gy - rc - 1); j <= gy + rc + 1; j++) for (let i = Math.floor(gx - rc - 1); i <= gx + rc + 1; i++) {
+    if (i < 0 || j < 0 || i > 19 || j > 19) continue;
+    if (Math.hypot(i + 0.5 - gx, j + 0.5 - gy) <= rc + 0.3) out.push([i, j]);
+  }
+  if (!out.length) { const i = Math.min(19, Math.max(0, Math.floor(gx))), j = Math.min(19, Math.max(0, Math.floor(gy))); out.push([i, j]); }
+  return out;
+}
+
+function analyseFrame() {
+  // called right after the nadir camera rendered the captured frame
+  frameNo++;
+  c640.drawImage(povRenderer.domElement, 0, 0, 160, 160);
+  c160.imageSmoothingEnabled = true; c160.drawImage(povRenderer.domElement, 0, 0, 80, 80);
+  const dets = [], truth = [];
+  let missed = 0;
+  for (const L of litter) {
+    const p = projectPOV(L.obj.position, L.obj.userData.r);
+    if (!p.inside) continue;
+    truth.push(L); L.seen = true;
+    if (Math.random() < RECALL[L.mat]) {
+      const ok = Math.random() < CLASS_OK[L.mat];
+      const mat = ok ? L.mat : CONFUSE[L.mat][Math.floor(Math.random() * CONFUSE[L.mat].length)];
+      const strong = L.mat === 'Metal' || L.mat === 'Glass';
+      const conf = ok ? rnd(strong ? 0.86 : 0.81, strong ? 0.98 : 0.94) : rnd(0.80, 0.88);
+      dets.push({ target: L.obj.position, r: L.obj.userData.r, mat, conf, k: rnd(0.85, 1.2), litter: L, ok, p });
+    } else missed++;
+  }
+  // false alarms: rocks or seaweed in view are the usual culprits (~15 % of detections)
+  const tpN = dets.length;
+  if (Math.random() < 0.04 + 0.13 * tpN) {
+    const inView = decoys.filter(d => projectPOV(d.obj.position, d.obj.userData.r).inside);
+    let target, r;
+    if (inView.length) { const d = inView[Math.floor(Math.random() * inView.length)]; target = d.obj.position; r = d.obj.userData.r; }
+    else { const x = pov.position.x + rnd(-4, 4), z = pov.position.z + rnd(-4, 4); target = new THREE.Vector3(x, height(x, z), z); r = 0.5; }
+    dets.push({ target, r, mat: pick(FP_MIX), conf: rnd(0.80, 0.86), k: rnd(0.8, 1.1), litter: null, ok: false, p: projectPOV(target, r) });
+  }
+  const lat = Math.round(Math.min(771, Math.max(696, 725 + (Math.random() + Math.random() + Math.random() - 1.5) * 25)));
+  pending = { no: frameNo, start: simT, lat, dets, missed, nTruth: truth.length };
+  flash = 1;
+}
+
+function publishResult(f) {
+  S.frames++; S.lastLat = f.lat; S.miss += f.missed;
+  for (const d of f.dets) {
+    if (!d.litter) { S.fp++; mapDets.push({ x: d.target.x, z: d.target.z, mat: d.mat, fp: true }); continue; }
+    S.tp++; if (!d.ok) S.wrong++;
+    if (!d.litter.found) { d.litter.found = true; S.found++; S.byMat[d.mat]++; mapDets.push({ x: d.target.x, z: d.target.z, mat: d.mat, fp: false }); }
+  }
+  // 20x20 grid snapshot of the captured frame
+  c20.fillStyle = '#061017'; c20.fillRect(0, 0, 20, 20);
+  for (const d of f.dets) { c20.fillStyle = COL[d.mat]; c20.globalAlpha = 0.45 + (d.conf - 0.8) * 2.5; for (const [i, j] of cellsFor(d.p, d.k)) c20.fillRect(i, j, 1, 1); }
+  c20.globalAlpha = 1;
+  const sorted = [...f.dets].sort((a, b) => b.conf - a.conf);
+  $('oledR').textContent = sorted.length ? `LITTER! ${sorted[0].mat}` : 'NO LITTER';
+  resultEl.innerHTML = sorted.length
+    ? `#${f.no} · ${sorted.length} region${sorted.length > 1 ? 's' : ''}: ` + sorted.map(d => `<span style="color:${COL[d.mat]}">${d.mat} ${d.conf.toFixed(2)}</span>`).join(', ')
+    : `#${f.no} · no litter above 0.80`;
+  shown = f; updateStats();
+}
+
+function updateStats() {
+  $('kFrames').textContent = S.frames;
+  $('kLat').textContent = S.lastLat + ' ms';
+  $('kFound').textContent = `${S.found} / ${litter.length}`;
+  $('kMiss').textContent = S.miss;
+  const never = litter.filter(l => l.seen && !l.found).length;
+  $('kNever').textContent = never ? `(${never} obj. not yet found)` : '';
+  $('kFP').textContent = S.fp; $('kWrong').textContent = S.wrong;
+  const P = S.tp + S.fp ? S.tp / (S.tp + S.fp) : null, R = S.tp + S.miss ? S.tp / (S.tp + S.miss) : null;
+  $('kPR').textContent = `${P === null ? '–' : P.toFixed(2)} / ${R === null ? '–' : R.toFixed(2)}`;
+  const max = Math.max(4, ...ORDER.map(m => S.byMat[m]));
+  ORDER.forEach(m => { matEls[m].n.textContent = S.byMat[m]; matEls[m].bar.style.width = (S.byMat[m] / max * 100) + '%'; });
+}
+
+// ---------- Drawing helpers ----------
+function roundRect(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+function drawOverlay() {
+  const W = 320; ov.clearRect(0, 0, W, W);
+  ov.strokeStyle = 'rgba(255,255,255,0.10)'; ov.lineWidth = 1; ov.beginPath();
+  for (let i = 1; i < 20; i++) { const s = Math.round(i * W / 20) + 0.5; ov.moveTo(s, 0); ov.lineTo(s, W); ov.moveTo(0, s); ov.lineTo(W, s); }
+  ov.stroke();
+  if (shown) for (const d of shown.dets) {
+    const p = projectPOV(d.target, d.r);
+    if (p.u < -0.1 || p.u > 1.1 || p.v < -0.1 || p.v > 1.1) continue;
+    const cells = cellsFor(p, d.k), cs = W / 20;
+    ov.fillStyle = COL[d.mat]; ov.globalAlpha = 0.38;
+    let x0 = 99, y0 = 99, x1 = -1, y1 = -1;
+    for (const [i, j] of cells) { ov.fillRect(i * cs, j * cs, cs, cs); x0 = Math.min(x0, i); y0 = Math.min(y0, j); x1 = Math.max(x1, i); y1 = Math.max(y1, j); }
+    ov.globalAlpha = 1; ov.strokeStyle = COL[d.mat]; ov.lineWidth = 2;
+    ov.strokeRect(x0 * cs + 1, y0 * cs + 1, (x1 - x0 + 1) * cs - 2, (y1 - y0 + 1) * cs - 2);
+    const label = `${d.mat} ${d.conf.toFixed(2)}`;
+    ov.font = '500 11px "IBM Plex Mono", Consolas, monospace';
+    const tw = ov.measureText(label).width + 8, lx = Math.min(W - tw, Math.max(0, x0 * cs)), ly = y0 * cs > 16 ? y0 * cs - 16 : (y1 + 1) * cs;
+    ov.fillStyle = COL[d.mat]; ov.fillRect(lx, ly, tw, 15);
+    ov.fillStyle = DARKTXT[d.mat] ? '#1a1406' : '#ffffff'; ov.fillText(label, lx + 4, ly + 11);
+  }
+  // HUD
+  ov.strokeStyle = 'rgba(255,255,255,0.55)'; ov.lineWidth = 1; ov.beginPath();
+  ov.moveTo(W / 2 - 8, W / 2); ov.lineTo(W / 2 + 8, W / 2); ov.moveTo(W / 2, W / 2 - 8); ov.lineTo(W / 2, W / 2 + 8); ov.stroke();
+  ov.fillStyle = 'rgba(8,18,24,0.7)'; roundRect(ov, 6, W - 22, 186, 16, 3); ov.fill();
+  ov.font = '500 10px "IBM Plex Mono", Consolas, monospace'; ov.fillStyle = '#e4edf1';
+  ov.fillText(`NADIR CAM · FRAME #${pending ? pending.no : 0}${shown ? ' · RESULT #' + shown.no : ''}`, 11, W - 11);
+  if (running && Math.floor(performance.now() / 500) % 2) { ov.fillStyle = '#ff4d4d'; ov.beginPath(); ov.arc(W - 14, 14, 5, 0, 7); ov.fill(); }
+  if (flash > 0) { ov.fillStyle = `rgba(255,255,255,${flash * 0.45})`; ov.fillRect(0, 0, W, W); }
+}
+
+const MX0 = -50, MX1 = 50, MZ0 = -24, MZ1 = 38;
+const mx = x => (x - MX0) / (MX1 - MX0) * mapC.width, mz = z => (z - MZ0) / (MZ1 - MZ0) * mapC.height;
+function drawMap() {
+  const W = mapC.width, H = mapC.height, k = W / (MX1 - MX0);
+  mctx.fillStyle = '#d9bf8b'; mctx.fillRect(0, 0, W, H);
+  mctx.fillStyle = '#2b88ad'; mctx.fillRect(0, 0, W, mz(-18.6));
+  mctx.fillStyle = 'rgba(255,255,255,0.6)'; mctx.fillRect(0, mz(-18.6) - 2, W, 3);
+  // swath covered so far
+  mctx.lineCap = 'round'; mctx.lineJoin = 'round';
+  mctx.strokeStyle = 'rgba(255,255,255,0.28)'; mctx.lineWidth = 13 * k; mctx.beginPath();
+  let started = false;
+  for (let i = 0; i < path.length && cum[i] <= dist; i++) { const [x, z] = path[i]; started ? mctx.lineTo(mx(x), mz(z)) : mctx.moveTo(mx(x), mz(z)); started = true; }
+  const s = sampleAt(dist); if (started) mctx.lineTo(mx(s.x), mz(s.z)); mctx.stroke();
+  // planned path
+  mctx.setLineDash([6, 6]); mctx.strokeStyle = 'rgba(20,40,50,0.45)'; mctx.lineWidth = 1.5; mctx.beginPath();
+  path.forEach(([x, z], i) => i ? mctx.lineTo(mx(x), mz(z)) : mctx.moveTo(mx(x), mz(z))); mctx.stroke(); mctx.setLineDash([]);
+  // objects not yet found (ground truth)
+  mctx.strokeStyle = 'rgba(40,40,40,0.45)'; mctx.lineWidth = 1.5;
+  for (const L of litter) if (!L.found) { mctx.beginPath(); mctx.arc(mx(L.obj.position.x), mz(L.obj.position.z), 4, 0, 7); mctx.stroke(); }
+  for (const d of mapDets) {
+    const x = mx(d.x), y = mz(d.z);
+    if (d.fp) { mctx.strokeStyle = '#3a2f22'; mctx.lineWidth = 2; mctx.beginPath(); mctx.moveTo(x - 4, y - 4); mctx.lineTo(x + 4, y + 4); mctx.moveTo(x + 4, y - 4); mctx.lineTo(x - 4, y + 4); mctx.stroke(); }
+    else { mctx.fillStyle = COL[d.mat]; mctx.strokeStyle = '#1b1b1b'; mctx.lineWidth = 1; mctx.beginPath(); mctx.arc(x, y, 5.5, 0, 7); mctx.fill(); mctx.stroke(); }
+  }
+  // drone + footprint
+  mctx.strokeStyle = '#0c1a22'; mctx.lineWidth = 1.5; mctx.strokeRect(mx(s.x - 6.5), mz(s.z - 6.5), 13 * k, 13 * (H / (MZ1 - MZ0)));
+  mctx.save(); mctx.translate(mx(s.x), mz(s.z)); mctx.rotate(Math.atan2(s.tz, s.tx));
+  mctx.fillStyle = '#0c1a22'; mctx.beginPath(); mctx.moveTo(9, 0); mctx.lineTo(-6, -6); mctx.lineTo(-3, 0); mctx.lineTo(-6, 6); mctx.closePath(); mctx.fill(); mctx.restore();
+  mctx.fillStyle = 'rgba(255,255,255,0.85)'; mctx.font = '500 18px "IBM Plex Mono", Consolas, monospace'; mctx.fillText('SEA', 10, 24);
+}
+
+// ---------- Main loop ----------
+function resize() {
+  const v = $('view'), w = v.clientWidth, h = v.clientHeight;
+  renderer.setSize(w, h, false); chase.aspect = w / Math.max(1, h); chase.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe($('view'));
+
+let last = performance.now(), camLook = new THREE.Vector3();
+function tick(now) {
+  const wdt = Math.min(0.05, (now - last) / 1000); last = now;
+  const dt = running ? wdt * speed : 0;
+  simT += dt;
+  if (running) dist += SPEED * dt;
+
+  // drone pose
+  const s = sampleAt(dist);
+  const target = Math.atan2(-s.tz, s.tx);
+  let dy = target - yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+  yaw += dy * Math.min(1, dt * 6);
+  const yawRate = dt > 0 ? (yaw - prevYaw) / dt : 0; prevYaw = yaw;
+  roll += ((-yawRate * 0.25) - roll) * Math.min(1, wdt * 4);
+  const bob = Math.sin(now / 600) * 0.08;
+  drone.position.set(s.x, ALT + bob, s.z);
+  drone.rotation.set(roll, yaw, running ? -0.1 : 0, 'YXZ');
+  drone.userData.rotors.forEach((r, i) => r.rotation.y += (i % 2 ? 1 : -1) * wdt * 40);
+  drone.userData.ledB.visible = Math.floor(now / 400) % 2 === 0;
+  shadow.position.set(s.x, height(s.x, s.z) + 0.05, s.z);
+
+  // chase camera
+  const fx = Math.cos(yaw), fz = -Math.sin(yaw);
+  const want = new THREE.Vector3(s.x - fx * 11 + fz * 2.5, ALT + 6.5, s.z - fz * 11 - fx * 2.5);
+  const a = 1 - Math.exp(-wdt * 2.2);
+  chase.position.lerp(want, a);
+  camLook.lerp(new THREE.Vector3(s.x + fx * 5, ALT - 3, s.z + fz * 5), a);
+  chase.lookAt(camLook);
+
+  // nadir camera
+  pov.position.set(s.x, ALT - 0.4, s.z); pov.lookAt(s.x, 0, s.z);
+
+  // sea
+  const sp = seaGeo.attributes.position, t = now / 1000;
+  for (let i = 0; i < sp.count; i++) { const x = seaBase[i * 3], z = seaBase[i * 3 + 2]; sp.setY(i, 0.09 * Math.sin(x * 0.25 + t * 1.1) + 0.07 * Math.cos(z * 0.35 + t * 1.4)); }
+  sp.needsUpdate = true;
+  foam.position.z = -18.6 + Math.sin(t * 0.8) * 0.5; foam.material.opacity = 0.4 + Math.sin(t * 0.8) * 0.15;
+
+  // capture schedule: one frame in flight, result after the measured latency
+  if (running && !pending && simT >= nextCapture) captureNow = true;
+  if (pending) {
+    const el = (simT - pending.start) * 1000, scale = pending.lat / 725;
+    let acc = 0;
+    stepEls.forEach((st, i) => {
+      const dur = STEPS[i][1] * scale, f = Math.min(1, Math.max(0, (el - acc) / dur));
+      st.bar.style.width = (f * 100) + '%';
+      st.el.classList.toggle('on', f > 0 && f < 1); st.el.classList.toggle('done', f >= 1);
+      st.ms.textContent = Math.round(Math.min(dur, Math.max(0, el - acc))) + ' ms';
+      acc += dur;
+    });
+    $('oledS').textContent = el < 44 * scale ? `RECEIVING #${pending.no}` : `DETECTING #${pending.no}`;
+    if (el >= pending.lat) {
+      const f = pending; pending = null; publishResult(f);
+      nextCapture = simT; // board is free: take the next frame straight away
+      if (running && simT >= nextCapture) captureNow = true;
+    }
+  }
+
+  renderer.render(scene, chase);
+  povRenderer.render(scene, pov);
+  if (captureNow) { captureNow = false; analyseFrame(); }
+  flash = Math.max(0, flash - wdt * 4);
+  drawOverlay(); drawMap();
+
+  const lane = Math.min(LANES.length, Math.floor(s.lane) + 1);
+  $('tag').innerHTML = `ALT ${(ALT + bob).toFixed(1)} m · ${running ? SPEED.toFixed(1) : '0.0'} m/s · sim ${speed}×<br>Lane ${lane}/${LANES.length} · ${Math.round(dist / TOTAL * 100)} % surveyed`;
+
+  if (running && dist >= TOTAL - 0.01) {
+    setRunning(false);
+    $('bannerText').textContent = `Survey complete: ${S.found} of ${litter.length} litter objects found in ${S.frames} frames, ${S.fp} false alarms.`;
+    $('banner').hidden = false;
+  }
+  requestAnimationFrame(tick);
+}
+
+function setRunning(v) {
+  running = v; $('play').textContent = v ? 'Pause' : (dist >= TOTAL - 0.01 ? 'Restart' : 'Start');
+  if (v && $('oledS').textContent === 'READY') $('oledS').textContent = 'READY';
+}
+$('play').addEventListener('click', () => { if (dist >= TOTAL - 0.01) newSurvey(); else setRunning(!running); });
+$('reset').addEventListener('click', newSurvey);
+$('again').addEventListener('click', newSurvey);
+[[1, 's1'], [2, 's2'], [4, 's4']].forEach(([v, id]) => $(id).addEventListener('click', () => {
+  speed = v; ['s1', 's2', 's4'].forEach(k => $(k).setAttribute('aria-pressed', String(k === id)));
+}));
+
+seed = 0; newSurvey();
+requestAnimationFrame(tick);
+})();
+</script>

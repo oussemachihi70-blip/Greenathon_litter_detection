@@ -1,0 +1,5 @@
+# Use Python 3.10 or 3.11. TensorFlow does not support Python 3.13 here.
+tensorflow==2.16.1
+numpy>=1.26,<2.0
+pillow>=10.0
+matplotlib>=3.8
