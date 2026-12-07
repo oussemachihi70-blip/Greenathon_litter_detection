@@ -1,0 +1,46 @@
+{
+ "name": "v1_current",
+ "model": "output_esp32\\model_int8.tflite",
+ "input": 96,
+ "grid": 12,
+ "mask_threshold": 0.4,
+ "valid_threshold_search": {
+  "0.3": 0.00721178979089105,
+  "0.4": 0.012854435284003063,
+  "0.5": 0.008275237588474963,
+  "0.6": 0.0030370452775614638,
+  "0.7": 6.828269033799931e-05
+ },
+ "test_int8": {
+  "mask_mAP50_95": 0.010299724660396631,
+  "mask_mAP50": 0.03966465886289392,
+  "mask_mAP75": 0.0009900990099009901,
+  "mask_AP_small": 0.0,
+  "mask_AP_medium": 0.006961750010366089,
+  "mask_AP_large": 0.01769811712844832,
+  "iou_litter": 0.2803544865439642,
+  "iou_background": 0.9315352258937735,
+  "mIoU": 0.6059448562188688
+ },
+ "n_test_images": 1440,
+ "n_test_instances": 3291,
+ "predictions_file": "benchmarks\\Team_predictions_v1_current.json",
+ "test_fp32": {
+  "mask_mAP50_95": 0.010101638235006958,
+  "mask_mAP50": 0.03857402440166612,
+  "mask_mAP75": 0.0010422094841063053,
+  "mask_AP_small": 0.0,
+  "mask_AP_medium": 0.006641356500896725,
+  "mask_AP_large": 0.01749680158128724,
+  "iou_litter": 0.27844799210646437,
+  "iou_background": 0.9305336265841225,
+  "mIoU": 0.6044908093452934
+ },
+ "quantization_loss_mask_mAP50_95": -0.00019808642538967323,
+ "complexity": {
+  "params": 2122,
+  "macs": 839808,
+  "mmacs": 0.839808,
+  "gflops": 0.001679616
+ }
+}

@@ -1,0 +1,263 @@
+{
+ "pc": {
+  "v1 current (96px)": {
+   "input": 96,
+   "thr": 0.45,
+   "size_kb": 12.0,
+   "precision": 0.553,
+   "recall": 0.456,
+   "f1": 0.5,
+   "tp": 1500,
+   "fp": 1214,
+   "fn": 1791,
+   "cell_f1": 0.412
+  },
+  "v1 older (96px)": {
+   "input": 96,
+   "thr": 0.55,
+   "size_kb": 12.3,
+   "precision": 0.638,
+   "recall": 0.52,
+   "f1": 0.573,
+   "tp": 1711,
+   "fp": 969,
+   "fn": 1580,
+   "cell_f1": 0.309
+  },
+  "v2 binary (160px)": {
+   "input": 160,
+   "thr": 0.75,
+   "size_kb": 63.2,
+   "precision": 0.817,
+   "recall": 0.679,
+   "f1": 0.741,
+   "tp": 2234,
+   "fp": 502,
+   "fn": 1057,
+   "cell_f1": 0.651
+  },
+  "v3 7-class balanced (160px)": {
+   "input": 160,
+   "thr": 0.8,
+   "size_kb": 63.5,
+   "precision": 0.846,
+   "recall": 0.677,
+   "f1": 0.752,
+   "tp": 2227,
+   "fp": 405,
+   "fn": 1064,
+   "cell_f1": 0.672
+  }
+ },
+ "seg": {
+  "v1_current": {
+   "map": 0.0103,
+   "map50": 0.0397,
+   "map75": 0.001,
+   "miou": 0.6059,
+   "iou_litter": 0.2804,
+   "fp32_map": 0.0101,
+   "params": 2122,
+   "mmacs": 0.8,
+   "thr": 0.4
+  },
+  "v2_binary": {
+   "map": 0.1216,
+   "map50": 0.3143,
+   "map75": 0.0676,
+   "miou": 0.7205,
+   "iou_litter": 0.4783,
+   "fp32_map": 0.1305,
+   "params": 20754,
+   "mmacs": 16.3,
+   "thr": 0.6
+  },
+  "v3_7class": {
+   "map": 0.1149,
+   "map50": 0.3152,
+   "map75": 0.0521,
+   "miou": 0.7302,
+   "iou_litter": 0.4951,
+   "fp32_map": 0.1139,
+   "params": 20952,
+   "mmacs": 16.4,
+   "thr": 0.7,
+   "map7": 0.084,
+   "map50_7": 0.2203,
+   "per_class": {
+    "Cardboard": {
+     "AP50_95": 0.0558,
+     "AP50": 0.145
+    },
+    "Fabrics": {
+     "AP50_95": 0.0188,
+     "AP50": 0.0651
+    },
+    "Glass": {
+     "AP50_95": 0.132,
+     "AP50": 0.4419
+    },
+    "Metal": {
+     "AP50_95": 0.2757,
+     "AP50": 0.5507
+    },
+    "Other": {
+     "AP50_95": 0.0119,
+     "AP50": 0.0373
+    },
+    "Plastic": {
+     "AP50_95": 0.081,
+     "AP50": 0.2536
+    },
+    "Wood": {
+     "AP50_95": 0.0126,
+     "AP50": 0.0483
+    }
+   }
+  }
+ },
+ "dev": {
+  "v1": {
+   "decode_ms": 462.0,
+   "quantize_ms": 2.3,
+   "inference_ms": 16.3,
+   "postprocess_ms": 0.4,
+   "esp32_total_ms": 520.0,
+   "round_trip_ms": 1677.8,
+   "p95": 543,
+   "n": 200,
+   "arena": 62732
+  },
+  "v2": {
+   "decode_ms": 123.7,
+   "quantize_ms": 7.2,
+   "inference_ms": 383.9,
+   "postprocess_ms": 0.2,
+   "esp32_total_ms": 558.0,
+   "round_trip_ms": 1720.6,
+   "p95": 574,
+   "n": 200,
+   "arena": 435020,
+   "jury": {
+    "board": "ESP32-S3-DevKitC-1 N16R8 (Xtensa LX7 dual-core 240 MHz, 512 KB SRAM, 8 MB PSRAM, 16 MB flash)",
+    "category": "microcontroller",
+    "model_format": "TFLite INT8 (TensorFlow Lite Micro + ESP-NN)",
+    "input_image": "640x640 JPEG (dataset resolution), resized on the board to the model input",
+    "latency_p50_ms": 558,
+    "latency_p95_ms": 574,
+    "fps_on_board": 1.79,
+    "fps_end_to_end_usb": 0.57,
+    "nn_inference_p50_ms": 383.86,
+    "model_size_bytes": 64712,
+    "tensor_arena_used_bytes": 435020,
+    "psram_used_bytes": 1146480,
+    "internal_heap_free_bytes": 254440.0,
+    "temp_c_start": 27.8,
+    "temp_c_end": 29.8,
+    "temp_c_max": 29.8,
+    "throttling": "none (ESP32-S3 has no thermal throttling; clock fixed at 240 MHz)"
+   }
+  },
+  "v3": {
+   "decode_ms": 287.6,
+   "quantize_ms": 7.2,
+   "inference_ms": 385.1,
+   "postprocess_ms": 0.3,
+   "esp32_total_ms": 725.0,
+   "round_trip_ms": 1893.5,
+   "p95": 750,
+   "n": 200,
+   "arena": 435052,
+   "jury": {
+    "board": "ESP32-S3-DevKitC-1 N16R8 (Xtensa LX7 dual-core 240 MHz, 512 KB SRAM, 8 MB PSRAM, 16 MB flash)",
+    "category": "microcontroller",
+    "model_format": "TFLite INT8 (TensorFlow Lite Micro + ESP-NN)",
+    "input_image": "640x640 JPEG (dataset resolution), resized on the board to the model input",
+    "latency_p50_ms": 725,
+    "latency_p95_ms": 750,
+    "fps_on_board": 1.38,
+    "fps_end_to_end_usb": 0.52,
+    "nn_inference_p50_ms": 385.14,
+    "model_size_bytes": 65072,
+    "tensor_arena_used_bytes": 435052,
+    "psram_used_bytes": 1146480.0,
+    "internal_heap_free_bytes": 254368.0,
+    "temp_c_start": 28.8,
+    "temp_c_end": 29.8,
+    "temp_c_max": 29.8,
+    "throttling": "none (ESP32-S3 has no thermal throttling; clock fixed at 240 MHz)"
+   }
+  },
+  "v3_decode_quarter": {
+   "decode_ms": 123.2,
+   "quantize_ms": 7.2,
+   "inference_ms": 385.1,
+   "postprocess_ms": 0.3,
+   "esp32_total_ms": 559.0,
+   "round_trip_ms": 1725.9,
+   "p95": 576,
+   "n": 200,
+   "arena": 435052,
+   "jury": {
+    "board": "ESP32-S3-DevKitC-1 N16R8 (Xtensa LX7 dual-core 240 MHz, 512 KB SRAM, 8 MB PSRAM, 16 MB flash)",
+    "category": "microcontroller",
+    "model_format": "TFLite INT8 (TensorFlow Lite Micro + ESP-NN)",
+    "input_image": "640x640 JPEG (dataset resolution), resized on the board to the model input",
+    "latency_p50_ms": 559,
+    "latency_p95_ms": 576,
+    "fps_on_board": 1.78,
+    "fps_end_to_end_usb": 0.57,
+    "nn_inference_p50_ms": 385.12,
+    "model_size_bytes": 65072,
+    "tensor_arena_used_bytes": 435052,
+    "psram_used_bytes": 1146480,
+    "internal_heap_free_bytes": 254368.0,
+    "temp_c_start": 27.8,
+    "temp_c_end": 29.8,
+    "temp_c_max": 29.8,
+    "throttling": "none (ESP32-S3 has no thermal throttling; clock fixed at 240 MHz)"
+   }
+  }
+ },
+ "balance": {
+  "before": {
+   "Cardboard": 1153.0,
+   "Fabrics": 2014.0,
+   "Glass": 1607.0,
+   "Metal": 1080.0,
+   "Other": 1648.0,
+   "Plastic": 8018.0,
+   "Wood": 842.0
+  },
+  "after": {
+   "Cardboard": 1674.0,
+   "Fabrics": 3342.1,
+   "Glass": 1971.1,
+   "Metal": 1560.4,
+   "Other": 2853.9,
+   "Plastic": 7969.8,
+   "Wood": 1663.2
+  },
+  "repeat": [
+   4.57,
+   5.04,
+   3.55,
+   4.66,
+   5.58,
+   1.0,
+   6.66
+  ]
+ },
+ "train": {
+  "params": 20952,
+  "minutes": 28,
+  "epochs": 18,
+  "ops": [
+   "ADD",
+   "CONV_2D",
+   "DEPTHWISE_CONV_2D",
+   "MUL",
+   "SOFTMAX"
+  ]
+ }
+}

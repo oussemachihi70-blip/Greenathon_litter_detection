@@ -1,0 +1,4 @@
+# Windows 10 desktop app (Python 3.10+, 64-bit)
+PySide6>=6.6
+pyserial>=3.5
+Pillow>=10.1

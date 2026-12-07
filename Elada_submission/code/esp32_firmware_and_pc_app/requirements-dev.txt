@@ -1,0 +1,6 @@
+# Tests and model tools (optional, not needed to run the GUI)
+-r pc_app/requirements.txt
+pytest>=8
+numpy>=1.24
+tensorflow-cpu>=2.15 ; platform_system != "Darwin"
+tflite-micro ; platform_system == "Linux"

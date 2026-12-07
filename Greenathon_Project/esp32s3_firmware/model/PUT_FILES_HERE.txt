@@ -1,0 +1,5 @@
+Unzip esp32_model_files.zip (made by the notebook, section 15, in greenathon_results) into this folder.
+You must end up with:
+  model/coastal_seg.espdl   <- the INT8 model
+  model/test_image.rgb      <- one 640x640 test image (raw RGB pixels)
+  model/class_names.h       <- your class names
