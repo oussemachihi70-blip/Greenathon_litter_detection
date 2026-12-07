@@ -1,0 +1,248 @@
+// =============================================================================
+//  Démo d'animations OLED pour le projet "déchets marins" - ESP32-S3
+//  4 scènes qui tournent en boucle (7 s chacune) :
+//    0. Balle rebondissante avec traînée
+//    1. Océan : vagues + bouteille qui flotte + soleil
+//    2. Drone qui scanne la plage et détecte les déchets
+//    3. "Analyse IA" : spinner + barre de progression + résultat
+// =============================================================================
+#include <Arduino.h>
+#include <Wire.h>
+#include <Adafruit_GFX.h>
+
+#ifndef OLED_SDA
+#define OLED_SDA 41
+#endif
+#ifndef OLED_SCL
+#define OLED_SCL 42
+#endif
+#define OLED_ADDR 0x3C
+#define SCREEN_W 128
+#define SCREEN_H 64
+
+// ---- Choix du pilote selon l'écran (voir platformio.ini) ----
+#ifdef OLED_SH1106
+#include <Adafruit_SH110X.h>
+Adafruit_SH1106G display(SCREEN_W, SCREEN_H, &Wire, -1);
+#define COL_ON  SH110X_WHITE
+#define COL_OFF SH110X_BLACK
+#define OLED_BEGIN() display.begin(OLED_ADDR, true)
+#else
+#include <Adafruit_SSD1306.h>
+Adafruit_SSD1306 display(SCREEN_W, SCREEN_H, &Wire, -1);
+#define COL_ON  SSD1306_WHITE
+#define COL_OFF SSD1306_BLACK
+#define OLED_BEGIN() display.begin(SSD1306_SWITCHCAPVCC, OLED_ADDR)
+#endif
+
+const unsigned long FRAME_MS = 30;    // ~33 images par seconde
+const unsigned long SCENE_MS = 7000;  // durée de chaque scène
+const int NUM_SCENES = 4;
+
+unsigned long lastFrame = 0, sceneStart = 0;
+int scene = 0;
+uint32_t frame = 0;  // compteur d'images depuis le début de la scène
+
+// ----------------------------- Outils ----------------------------------------
+void centerText(const char* txt, int y, int size = 1) {
+  display.setTextSize(size);
+  int w = strlen(txt) * 6 * size;
+  display.setCursor((SCREEN_W - w) / 2, y);
+  display.print(txt);
+}
+
+void titleBar(const char* txt) {
+  centerText(txt, 2);
+  display.drawFastHLine(0, 12, SCREEN_W, COL_ON);
+}
+
+// Petits points en bas pour savoir quelle scène est affichée
+void sceneDots() {
+  for (int i = 0; i < NUM_SCENES; i++) {
+    int x = SCREEN_W / 2 - (NUM_SCENES - 1) * 4 + i * 8;
+    if (i == scene) display.fillCircle(x, 61, 2, COL_ON);
+    else display.drawPixel(x, 61, COL_ON);
+  }
+}
+
+// ----------------------------- Scène 0 : balle -------------------------------
+const int R = 4;
+float bx = 20, by = 35, vx = 1.6f, vy = 1.1f;
+const int TRAIL = 6;
+int trailX[TRAIL], trailY[TRAIL];
+
+void sceneBall() {
+  bx += vx;
+  by += vy;
+  if (bx >= SCREEN_W - R - 3 || bx <= R + 2) vx = -vx;
+  if (by >= 53 - R || by <= 16 + R) vy = -vy;
+  for (int i = TRAIL - 1; i > 0; i--) { trailX[i] = trailX[i - 1]; trailY[i] = trailY[i - 1]; }
+  trailX[0] = (int)bx;
+  trailY[0] = (int)by;
+
+  titleBar("SMOOTH ANIMATION");
+  display.drawRoundRect(0, 15, SCREEN_W, 42, 4, COL_ON);
+  for (int i = TRAIL - 1; i > 0; i--)             // traînée : cercles de plus en plus petits
+    if (frame > (uint32_t)i) display.drawCircle(trailX[i], trailY[i], max(1, R - i / 2), COL_ON);
+  display.fillCircle((int)bx, (int)by, R, COL_ON);
+}
+
+// ----------------------------- Scène 1 : océan -------------------------------
+int waveY(int x) {
+  return 44 + (int)(3.0f * sinf((x + frame * 2) * 0.12f) + 1.5f * sinf((x - frame * 3) * 0.25f));
+}
+
+void sceneOcean() {
+  titleBar("OCEAN");
+  // Soleil qui tourne
+  int sx = 108, sy = 24;
+  display.fillCircle(sx, sy, 5, COL_ON);
+  for (int k = 0; k < 8; k++) {
+    float a = k * PI / 4 + frame * 0.05f;
+    display.drawLine(sx + cosf(a) * 8, sy + sinf(a) * 8, sx + cosf(a) * 11, sy + sinf(a) * 11, COL_ON);
+  }
+  // Nuage qui avance
+  int cx = (frame / 2) % (SCREEN_W + 40) - 20;
+  display.fillCircle(cx, 22, 4, COL_ON);
+  display.fillCircle(cx + 6, 20, 5, COL_ON);
+  display.fillCircle(cx + 12, 22, 4, COL_ON);
+  // Vagues : surface + eau en pointillés
+  for (int x = 0; x < SCREEN_W; x++) {
+    int y = waveY(x);
+    display.drawPixel(x, y, COL_ON);
+    for (int yy = y + 3; yy < 58; yy += 3)
+      if ((x + yy) % 4 == 0) display.drawPixel(x, yy, COL_ON);
+  }
+  // Bouteille qui dérive et flotte sur la vague
+  int bxp = 30 + (int)(25 * sinf(frame * 0.02f));
+  int s = waveY(bxp);
+  display.fillRoundRect(bxp - 3, s - 9, 7, 11, 2, COL_ON);  // corps
+  display.fillRect(bxp - 1, s - 13, 3, 4, COL_ON);          // goulot
+  display.drawFastHLine(bxp - 2, s - 6, 5, COL_OFF);        // étiquette
+}
+
+// ----------------------------- Scène 2 : drone -------------------------------
+const int NUM_ITEMS = 5;
+const int itemX[NUM_ITEMS] = {18, 42, 67, 90, 113};
+bool detected[NUM_ITEMS];
+
+void drawItem(int i, int x, int y) {  // formes différentes = types de déchets
+  switch (i % 3) {
+    case 0: display.fillRect(x - 2, y - 3, 5, 4, COL_ON); break;          // canette
+    case 1: display.fillCircle(x, y - 2, 2, COL_ON); break;                // bouchon
+    default: display.fillTriangle(x - 3, y, x + 3, y, x, y - 4, COL_ON);   // morceau
+  }
+}
+
+void sceneDrone() {
+  const int period = 200;                       // images pour une traversée
+  int p = frame % period;
+  if (p == 0) for (int i = 0; i < NUM_ITEMS; i++) detected[i] = false;
+  int dx = map(p, 0, period - 1, -15, SCREEN_W + 15);
+  int dy = 18 + (int)(2 * sinf(frame * 0.2f));  // le drone flotte un peu
+
+  // Plage
+  display.drawFastHLine(0, 58, SCREEN_W, COL_ON);
+  for (int x = 3; x < SCREEN_W; x += 7) display.drawPixel(x, 60, COL_ON);
+
+  // Faisceau de scan (triangle en pointillés)
+  for (int k = 0; k <= 8; k += 2) {
+    display.drawPixel(dx - k, dy + 4 + k * 4, COL_ON);
+    display.drawPixel(dx + k, dy + 4 + k * 4, COL_ON);
+  }
+
+  // Déchets : détectés quand le faisceau passe dessus
+  int count = 0;
+  for (int i = 0; i < NUM_ITEMS; i++) {
+    if (abs(itemX[i] - dx) <= 10) detected[i] = true;
+    drawItem(i, itemX[i], 56);
+    if (detected[i]) {
+      count++;
+      display.drawCircle(itemX[i], 54, 6 + (frame / 4) % 2, COL_ON);  // cercle qui pulse
+    }
+  }
+
+  // Drone : corps + bras + hélices qui clignotent
+  display.fillRoundRect(dx - 5, dy - 2, 11, 5, 2, COL_ON);
+  display.drawLine(dx - 5, dy, dx - 10, dy - 3, COL_ON);
+  display.drawLine(dx + 5, dy, dx + 10, dy - 3, COL_ON);
+  int h = (frame % 2) ? 4 : 2;
+  display.drawFastHLine(dx - 10 - h, dy - 4, 2 * h + 1, COL_ON);
+  display.drawFastHLine(dx + 10 - h, dy - 4, 2 * h + 1, COL_ON);
+
+  // Compteur
+  display.setTextSize(1);
+  display.setCursor(0, 0);
+  display.printf("Dechets:%d", count);
+}
+
+// ----------------------------- Scène 3 : analyse IA --------------------------
+void sceneAI() {
+  titleBar("ANALYSE IA");
+  unsigned long t = millis() - sceneStart;
+  const unsigned long dur = 4500;
+  if (t < dur) {
+    // Spinner : 8 points en cercle, un point "tête" plus gros qui tourne
+    int head = (frame / 3) % 8;
+    for (int k = 0; k < 8; k++) {
+      float a = k * PI / 4;
+      int x = 24 + cosf(a) * 9, y = 35 + sinf(a) * 9;
+      if (k == head) display.fillCircle(x, y, 2, COL_ON);
+      else display.drawPixel(x, y, COL_ON);
+    }
+    // Barre de progression + pourcentage
+    int pct = t * 100 / dur;
+    display.drawRoundRect(44, 30, 78, 10, 3, COL_ON);
+    display.fillRoundRect(46, 32, 74 * pct / 100, 6, 2, COL_ON);
+    display.setTextSize(1);
+    display.setCursor(66, 44);
+    display.printf("%3d%%", pct);
+  } else {
+    // Résultat qui "clignote" pour attirer l'oeil
+    if ((frame / 8) % 2 == 0) centerText("3 DECHETS", 22, 2);
+    centerText("2 plastique 1 verre", 44);
+  }
+}
+
+// ----------------------------- setup / loop ----------------------------------
+void setup() {
+  Serial.begin(115200);
+  Wire.begin(OLED_SDA, OLED_SCL);
+  Wire.setClock(400000);  // I2C rapide = animations plus fluides
+  if (!OLED_BEGIN()) {
+    Serial.println("Ecran OLED non detecte : verifier les fils (VCC, GND, SCK, SDA)");
+    while (true) delay(100);
+  }
+  display.setTextColor(COL_ON);
+  // Petit écran d'accueil
+  display.clearDisplay();
+  centerText("DECHETS", 14, 2);
+  centerText("MARINS", 32, 2);
+  centerText("ESP32-S3", 54);
+  display.display();
+  delay(1500);
+  sceneStart = millis();
+}
+
+void loop() {
+  if (millis() - lastFrame < FRAME_MS) return;
+  lastFrame = millis();
+
+  if (millis() - sceneStart > SCENE_MS) {  // scène suivante
+    scene = (scene + 1) % NUM_SCENES;
+    sceneStart = millis();
+    frame = 0;
+    Serial.printf("Scene %d\n", scene);
+  }
+
+  display.clearDisplay();  // on redessine toute l'image à chaque fois
+  switch (scene) {
+    case 0: sceneBall(); break;
+    case 1: sceneOcean(); break;
+    case 2: sceneDrone(); break;
+    case 3: sceneAI(); break;
+  }
+  if (scene != 2) sceneDots();
+  display.display();
+  frame++;
+}
